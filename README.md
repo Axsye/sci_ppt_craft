@@ -102,3 +102,10 @@ python scripts/validate_pptx.py final.pptx
 
 ### `v1.0`
 - 初始基线版本：建立场景化高密度中文学术 PPT 规范、模板 token 拆解、论文原图与反 AI 拼贴规范、`native_math.py`、`render_pptx.ps1` 及 4 类独立评审提示词。
+
+---
+
+## 许可协议 / License
+
+本项目采用 [Apache License 2.0](LICENSE) 开源许可协议。
+
