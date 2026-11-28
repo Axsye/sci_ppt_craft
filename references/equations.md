@@ -1,24 +1,40 @@
-# 专业公式与原生可编辑排版
+# 专业公式与原生可编辑排版（OMML）
 
-有数学公式的学术/项目稿先定一套公式样式：字体（如 Cambria Math）、名义字号、颜色、行内/独立公式和对齐。全稿统一名义字号；本次 22 pt 是参考案例，不是所有演示的硬编码。上下标及分式的自然缩放属于正常数学排版，论文原图内的字号保持原图。
+有数学公式的学术/项目稿先统一一套公式样式：字体（`Cambria Math`）、名义字号、颜色、行内/独立公式规则。上下标与分式的自然缩放属于正常数学排版；论文原图内的公式保持原图。
 
-## 表达规则
+---
 
-- 变量斜体、单位正体；描述性下标通常正体，数字/单位间使用数学薄空格。
-- 正确使用分式、上下标、希腊字母和乘号。不要用普通文本 `L = 2pi / k`、文字下划线或 Unicode 上标拼复杂公式冒充专业公式。
-- 行内可用专业斜分式控制行高，独立公式用上下分式；含多项的分母必须保持分组，不产生歧义。
-- 短区间、等式和数值例子作为整体换行；避免上一行只有 `L≈`，下一行才是数值和单位。过长公式应在数学上合理的位置拆成多行，不能强制整式撑出页外。
-- 不把字母误判为变量，例如接收机的 “L 波段”不是波长变量 L。
-- 正文首次解释量的意义与单位。基础听众所需定义留片上，完整推导可放备注。
+## 一、表达规则
 
-## 生成原生公式
+- 变量斜体、单位正体、描述性下标正体；数字与单位之间用数学薄空格（`U+2009`）。
+- 正确使用分式、上下标、矢量帽、希腊字母和乘号；禁止用普通文本 `L = 2pi / k` 或 Unicode 上标硬拼复杂公式。
+- 行内可用斜分式控制行高，独立公式用上下分式；多项分母必须分组清晰。
+- 短区间、等式和数值例子作为整体换行（可对局部短式启用 `nowrap`）；过长公式在合理运算符处拆行，不撑出文本框。
+- 区分普通字母与物理变量（如“L 波段”中的 L 不是变量）。
+- 首次出现的物理量在正文给出含义与单位。
 
-优先选择 PowerPoint 原生公式/OMML。`scripts/native_math.py` 可把文本 run 中的唯一占位符转换为 `a14:m` 包裹的原生 OMML，保留周围正文、段落与项目符号。
+---
 
-依赖：Python、lxml 和 Microsoft Office 安装的 `MML2OMML.XSL`。不要写死本次工作区或用户目录；脚本会找常见 Office 路径，也接受 `--xslt-path`。缺少转换器时可用其他可靠 OMML 方案，或在用户允许不可编辑公式时用矢量公式；不能悄悄把公式改成普通文本。
+## 二、生成原生 PowerPoint 公式（推荐双脚本）
 
-1. 建 PPT 时，每个公式使用唯一占位符，保持占位符在一个 run 内。
-2. 准备 UTF-8 JSON，值采用 MathML 片段或完整 `<math>` 元素：
+优先注入 PowerPoint 原生可编辑公式（`a14:m` 包裹 OMML），支持行内与独立公式并保留周围段落样式。提供两个等价脚本：
+
+1. **首选（Windows + 本地 Office，零第三方依赖）**：`scripts/native_math.ps1`
+   - 基于 Windows 自带 `.NET XslCompiledTransform` + Office `MML2OMML.XSL`，**无需 Python `lxml`**，自动探测常见 Office 安装路径，也支持 `-XsltPath`。
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/native_math.ps1 `
+     -InputPath base.pptx -OutputPath final.pptx -SpecPath equations.json -FontSize 16.5
+   ```
+2. **备选（已装 Python + `lxml`）**：`scripts/native_math.py`
+   ```powershell
+   python scripts/native_math.py base.pptx final.pptx equations.json --font-size 16.5
+   ```
+
+若环境缺少 Office `MML2OMML.XSL` 且用户允许不可编辑公式，可退回矢量公式；绝不能悄悄改成纯文本。
+
+### 占位符与 JSON 规范
+1. 构建 PPT 时，在文本框内放唯一占位符（如 `{{EQ_EOM}}`），保持占位符在同一个 `run` 内。
+2. 准备 UTF-8 JSON（支持 MathML 片段或完整 `<math>`）：
 
 ```json
 {
@@ -35,20 +51,26 @@
 }
 ```
 
-```powershell
-python scripts/native_math.py base.pptx final.pptx equations.json --font-size 22
-```
+可选字段：`font_size`（局部覆盖默认字号）、`display`（占位符独占段落时默认 `true`，否则 `false`）、`fraction_type`（`bar` / `skw` / `lin` / `noBar`）、`color`（六位 hex）、`math_align`（`left` / `center` / `right`）、`nowrap`（用 `m:box/m:noBreak` 禁断行，仅用于短表达式）。
 
-占位符独占段落时默认独立公式，否则默认行内；可以用 `display` 覆盖。可选 `fraction_type` 为 `bar` / `skw` / `lin` / `noBar`，`color` 为六位 hex，`math_align` 为 `left` / `center` / `right`。`nowrap:true` 用 OMML `m:box/m:noBreak` 禁止短表达式内部断行，不应全局应用。
+---
 
-Office 的该 XSLT 可能忽略 MathML `mspace`。需要数字/单位间距时用 `<mtext> </mtext>` 中的 U+2009 薄空格，不要依赖源代码中的普通空白。单位可写 `<mi mathvariant="normal">km</mi>`。
+## 三、Office `MML2OMML.XSL` 实测避坑（必看）
 
-脚本仅改显式占位符；不会自动识别正文中的任意单字母或改写原论文图片。公式字号由单一 `--font-size` 控制。
+以下 3 个坑均为 PowerPoint 实机渲染踩出的高频故障，写 MathML 时务必遵守：
 
-## 生成后必须验证
+1. **单位帽 / 二阶导重音符号**：`<mover>` **必须加 `accent="true"` 且配合组合重音字符**（如单位向量帽 `&#x0302;`、二阶导双点 `&#x0308;`），否则 `MML2OMML.XSL` 会退化成上下限 `<m:limUpp>` 导致符号偏大、漂移：
+   - ✅ 正确：`<mover accent="true"><mi mathvariant="bold">b</mi><mo>&#x0302;</mo></mover>`、`<mover accent="true"><mi mathvariant="bold">r</mi><mo>&#x0308;</mo></mover>`
+   - ❌ 错误：`<mover><mi>b</mi><mo>^</mo></mover>`
+2. **方括号 / 绝对值内含运算符防 `sepChr` 错乱**：`[A − B]` 或 `|A − B|` 如果把 `<mo>−</mo>` 直接放在与 `<mo>[</mo>` 同层的 `<mrow>` 内，Office XSLT 会把减号误解析成定界符分隔符 `m:sepChr="−"`，渲染出畸形括号或丢减号。**必须在括号内部再包一层 `<mrow>`**：
+   - ✅ 正确：`<mrow><mo>[</mo><mrow><mi>A</mi><mo>&#x2212;</mo><mi>B</mi></mrow><mo>]</mo></mrow>`
+   - ❌ 错误：`<mrow><mo>[</mo><mi>A</mi><mo>&#x2212;</mo><mi>B</mi><mo>]</mo></mrow>`
+3. **数字与单位间距**：Office XSLT 常忽略 `<mspace>`；需薄空格时写 `<mtext>&#x2009;</mtext>`，正体单位写 `<mi mathvariant="normal">AU</mi>`。
 
-- 检查 XML 中占位符已全部消失，公式是原生数学对象，名义字号一致。
-- 用实际 PowerPoint 或最终播放器渲染，观察斜体/正体、分子分母、上下标、数学空格、颜色和 bullet。
-- 测试与中文混排的行内公式、独立分式、至少一个临近行末的数值区间。
-- 开启整式换行后重新检查整段正文高度及页脚距离。公式没有截断并不意味着正文未溢出。
-- 修改公式或框宽后重新导出 PDF；不要以 OOXML 结构检查代替视觉复核。
+---
+
+## 四、生成后必检
+
+- 确认所有占位符替换计数均 > 0 且无残留文本。
+- 必须用 PowerPoint 实机渲染并查看 PNG：核对斜体/正体、向量帽/导数点位置、括号与减号、分式、颜色与行高。
+- 行内 OMML 会略微撑高所在行，开启公式后须重新跑 `render_pptx.ps1` 检查整段是否溢出或逼近页脚。

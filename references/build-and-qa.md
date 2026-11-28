@@ -1,103 +1,90 @@
-# 构建、渲染与质检
+# 构建、渲染、溢出检测与质检清单
 
-## 工具选择
+## 一、工具选择
 
-| 场景 | 工具 | 说明 |
+| 场景 | 推荐工具 | 说明 |
 |---|---|---|
-| 从零搭建、版式自由 | pptxgenjs（Node） | 形状/文本/图片/备注控制细；适合风格复刻 |
-| 读/改现有模板、批量替换 | python-pptx | 适合替换文字/图片，不适合复杂版式 |
-| 精确套模板、复制版式 | 直接改 OOXML | 先做结构（增删页/顺序），再改内容 |
-| 渲染质检 | PowerPoint COM（Windows） | `scripts/render_pptx.ps1`；非 Windows 用 LibreOffice |
+| 从零搭建 / 风格复刻 / 自由版式 | `pptxgenjs`（Node） | 坐标、富文本、图片、表格控制精细 |
+| 读取/批量修改现有模板 | `python-pptx` | 适合文本与图片替换，不适合复杂从零排版 |
+| 严格母版克隆 | 直接改 OOXML | 先改页面结构（增删/排序），再改内容 |
+| 原生公式注入（Windows + Office） | `scripts/native_math.ps1` | 零 Python 第三方依赖；备选 `scripts/native_math.py` |
+| 实机渲染 + 自动溢出检测 | `scripts/render_pptx.ps1` | PowerPoint COM 导出 PNG/PDF 并标红溢出框 |
 
-## pptxgenjs 关键坑（v4）
+---
 
-- `pres.layout = "LAYOUT_WIDE"` 必须在加页面前设置；默认是 10×5.625 in，不是 13.333×7.5。
-- 颜色写六位 hex，不带 `#`、不带 alpha；透明度用 `transparency: 0-100`。
-- **零宽/零高形状会让 PowerPoint 报“文件损坏”**：线条 `h=0` 要改成 0.01 in 或细矩形；斜线给最小厚度。
-- `shadow.offset` 必须 ≥0；要向上投影用 `angle: 270` + 正 offset。
-- 文本盒有内边距；与形状/线条对齐时设 `margin: 0`。
-- 图片先读原始尺寸，等比缩放或裁切；先确认实际安装版本的 API。若没有 `imageSizingCrop` 等便捷方法，计算 contain 边界或用 OOXML `a:srcRect` 裁切，不能直接拉伸成目标框。
-- 渐变填充不支持；用渐变 PNG 做背景/面板。
-- pptxgenjs v4 的 `ShapeType` 在实例上，不在静态类；也可以直接用字符串 `"rect"`、`"roundRect"`、`"ellipse"`。
-- 不要复用同一个 options 对象；库会原地改写。富文本每个 run 创建独立 options。
-- 富文本段落的 bullet 放在首 run；段末 run 显式设置 `breakLine`，不要混用含换行的字符串和共享 options。渲染后检查第二段方块、公式前后是否多断一段。
-- 用户认可正文后先导出逐页文本基线；修版式后做差异核对，允许修改的页面单独列出。
-- 备注用 `slide.addNotes("...")`；不要放在文本框里。
-- 图表用原生 `addChart()`；不要用图片代替可编辑图表。
+## 二、`pptxgenjs`（v4）高频踩坑
 
-## 模板克隆（OOXML）
+- `pres.layout = "LAYOUT_WIDE"` 必须在添加第一页前设置（13.333×7.5 in）。
+- 颜色写六位 hex，不带 `#` 和 alpha；透明度用 `transparency: 0-100`。
+- **零宽/零高形状会让 PowerPoint 报“文件损坏”**：细分割线用矩形并保底厚度 `≥0.015 in`，勿传 `h: 0` 或 `w: 0`。
+- `shadow.offset` 必须 `≥0`；与线条精确对齐的文本框设 `margin: 0`。
+- 图片先读原始像素宽高，按 `contain` 或 `cover` 等比计算尺寸，绝不直接拉伸填框。
+- 渐变填充不支持原生属性，需用渐变 PNG 做背景或面板。
+- `ShapeType` 在 v4 挂在实例上，也可直接传字符串 `"rect"` / `"roundRect"` / `"ellipse"`。
+- **严禁复用同一个 options 对象**：库会原地改写；富文本每个 run 独立创建对象，段末显式设置 `breakLine: true`。
+- **备注栏默认留空**：未收到用户写讲稿请求时不调用 `slide.addNotes()`；仅在用户明确要求时按 `speaking-script.md` 单源写入。
+- 可编辑统计图优先用原生 `addChart()`，不拿截图冒充。
 
-- 先解压：`python -c "import zipfile; zipfile.ZipFile('deck.pptx').extractall('unpacked')"`。
-- 复制页/版式：用模板自带的 duplicate 逻辑或 `add_slide` 脚本；不要手工复制 slide XML（缺 rels/content types）。
-- 结构改动（增删页、改顺序）先做，再做文字/图片替换。
-- 删页后清理 orphan slides/media/rels；zip 时从目录内部打包，先删旧输出。
-- 改 XML 用 `defusedxml.minidom`；不要用 `xml.etree` 回写（会改 namespace 前缀）。
-- 验证：`scripts/validate_pptx.py out.pptx --original template.pptx` 或至少用 PowerPoint 打开并导出。
+---
 
-## 中文字体与断行
+## 三、论文原图提取、TikZ 绘图与 Windows 环境坑
 
-- 字体用系统可用字体：微软雅黑、等线、思源黑体、黑体；英文/数字用 Arial/Segoe UI。
-- 中文字符可在任意位置换行，容易出现“磁像仪”被拆成“磁/像仪”。处理：
-  - 在 `；` `。` `？` 后手动断行；
-  - 缩短句子；
-  - 加宽文本框；
-  - 在用户允许范围内微调字号；投影正文通常从 20–24 pt 开始，复杂结果页可约 19–21 pt。不要为塞字压到 10–12 pt。
-- 渲染质检必须用 PowerPoint（或目标播放器）看真实断行；LibreOffice 的字体替代会骗你。
+- **论文原图高分提取**：优先用 `pdftocairo -png -r 400 paper.pdf page` 按 400 DPI 整页渲染，再按精确坐标裁切并做白边自动修剪（保留坐标轴与刻度）；若论文内嵌独立大图也可用 `pdfimages -png`。
+- **TeX Live 缺 `standalone.cls` 时编译 TikZ**：改用 `\documentclass{article}` + `\usepackage[paperwidth=...,paperheight=...,margin=2mm]{geometry}` + `\pagestyle{empty}` 编译 PDF，再用 `pdftocairo -png -r 400` 转 PNG 并自动裁白边。
+- **Windows 环境常见陷阱**：
+  - `python` 在 PATH 上可能指向 WindowsApps 空壳 stub，必要时显式调用真实解释器（如 MSYS2 / Conda / 系统 Python 路径）；
+  - **OneDrive 云端占位大文件（如几百 MB 未下载的 PDF 手册）** 直接跑 `pdfinfo`/`pdftocairo` 可能长时间挂起，需先检查文件状态或避免阻塞读取；
+  - PowerPoint COM 渲染（`render_pptx.ps1`）在沙箱内会遇 `E_ACCESSDENIED`，需将构建/公式/校验留沙箱内，仅渲染一步单独放行；
+  - PowerShell 调 .NET 三参数 `XmlElement.SetAttribute(localName, ns, val)` 会返回值进管道，必须加 `[void]`。
 
-## 数学、正文边界与可读性
+---
 
-- 有公式时读 `equations.md`，使用 `scripts/native_math.py` 或等价原生公式方案。
-- 数字与单位采用不换行空格或数学薄空格；短范围和数值等式可启用 `nowrap`，但先确认整式能放进文本框。
-- 公式保持完整可能增加正文行数。调整列宽/框高后重新测量，不仅检查公式本身，还要检查最后一行与页脚。
-- 同一套公式使用统一名义字号；上下标和分式的自然缩放不算字号不统一。论文原图中的公式保持原图。
-- 字号缩小一号与增加固定行距分别设置；不要用整体缩放代替。
-- `TextFrame2.TextRange` 的 BoundTop/BoundHeight 可辅助发现溢出；公式行高与实际投影仍需查看渲染图。
+## 四、模板克隆（OOXML）要点
 
-## 渐变字（可选）
+- 结构改动（增删页、调顺序）先做，再替换文字与图片；删页后同步清理孤立 slide/media/rels。
+- 回写 XML 用 `defusedxml.minidom` 或 .NET `XmlDocument`，不要用 Python `xml.etree` 直接回写（易改乱命名空间前缀）。
+- 修改渐变字（仅模板需要时）：占位色打标 → 解压将标题 run 的 `solidFill` 替换为 `gradFill` → PowerPoint 实机验证。
 
-仅当模板标题是渐变字时：
-1. 生成时把标题 run 的颜色设为一个占位色（如 `FF00FF`）。
-2. 生成后用 Python 解压 pptx，把 `solidFill` 占位色替换成 `gradFill`（`gsLst` + `lin`）。
-3. 只对标题 run 用占位色；正文不要用。
-4. 改完必须用 PowerPoint 打开验证；不同版本对渐变字支持略有差异。
+---
 
-## 渲染
+## 五、字体、断行与公式排布
 
-Windows（推荐）：
+- 中文用系统可用字体（微软雅黑 / 等线 / 思源黑体），英文数字用 Segoe UI / Arial。
+- 中文防拆词：在 `；` `。` `？` 后适当断行、微调框宽或字号（参考 `reporting-and-density.md`），不压成脚注字号。
+- 实机渲染必须用 PowerPoint（或目标播放器）看真实断行；LibreOffice 的字体替换常与 PowerPoint 有差异。
+- 行内 OMML 公式会抬高行高；改完字号、框宽或公式后必须重跑渲染与溢出检测。
+
+---
+
+## 六、渲染与 COM 自动溢出检测
 
 ```powershell
-powershell -File scripts/render_pptx.ps1 -InputPath deck.pptx -OutDir renders/deck -PdfPath renders/deck.pdf
+powershell -ExecutionPolicy Bypass -File scripts/render_pptx.ps1 `
+  -InputPath deck.pptx -OutDir renders/deck -PdfPath deck.pdf -FooterLimitIn 7.0
 ```
 
-非 Windows：LibreOffice headless 转 PDF，再 `pdftoppm -jpeg -r 150` 转 PNG。
+- 脚本默认开启 **COM 文本溢出与页脚侵入检测**（基于 `TextFrame2.TextRange.BoundTop + BoundHeight`），终端会逐条标红：
+  - `[OVERFLOW]`：文本渲染高度超出自身文本框底部；
+  - `[FOOTER]`：文本渲染下边界越过页脚安全线（默认 `7.0 in`，可通过 `-FooterLimitIn` 调整，或传 `-SkipOverflowCheck` 关闭）。
+- 脚本仅关闭本次打开的文稿；启动前用户若已打开其他 PPT，绝不调用全局 `Quit`。
+- 非 Windows 环境退回 LibreOffice headless 转 PDF + `pdftoppm -png -r 150`。
 
-只关闭本次打开的演示文稿；启动前已有 PowerPoint 文稿时不调用全局 Quit。不要关闭用户正在编辑的其他文件。
+---
 
-## 图像质量
+## 七、逐页质检清单
 
-见 `visual-assets.md`。核心：半幅 ≥900 px、全幅 ≥1600 px 或矢量；禁止截图/缩略图/AI 信息图/图标拼贴/SmartArt/emoji；论文图保持原比例与坐标轴；没有好图就删图或做原创图表。
+先看 `render_pptx.ps1` 自动告警和 `validate_pptx.py` 结果，再逐页看 PNG：
 
-## 质检清单
+- [ ] COM 自动溢出检测 0 告警（无 `[OVERFLOW]` / `[FOOTER]`）。
+- [ ] 无文字截断、中文拆词、孤字/孤标点、元素重叠或标题压图。
+- [ ] 页边距 ≥0.4 in，卡片/图片间距呼吸自然，对比度清晰（无浅字配浅底）。
+- [ ] 图片无拉伸、无模糊、无水印；论文图坐标轴与图例可读；背景与现状页配图直观且有来源。
+- [ ] 原生公式字号统一、向量帽/上下标/括号/减号渲染正常、单位间距清晰。
+- [ ] 页码、页脚文献引用、Logo 统一；删改页后静态页码与统计数字前后一致。
+- [ ] 已认可正文未被误改；封面与简洁尾页完整；备注栏符合约定（默认留空，或已按需求单源同步）。
+- [ ] `validate_pptx.py` 返回 `RESULT: OK`，PDF 页数与 PPTX 一致。
 
-逐页看 PNG，不要只看代码：
+## 八、版本管理
 
-- [ ] 文字溢出/截断；中文拆词；孤字/孤标点（“。”单独一行）。
-- [ ] 元素重叠；标题压图；卡片/图片间距 <0.2 in。
-- [ ] 页边距 <0.4 in；页脚与内容碰撞。
-- [ ] 图片拉伸/模糊/白框/图注缺失；论文图坐标轴是否可读。
-- [ ] 对比度：浅灰字 on 浅灰底、白字 on 亮图。
-- [ ] 页码/页脚/来源/logo 是否统一；深色页页码是否可见。
-- [ ] 删过页后，静态页码是否还是旧数字。
-- [ ] 统计数字与标签是否一致（“3 星” vs “4 星”）。
-- [ ] 每页是否聚焦一个中心问题并达到选定密度；必要背景、定义、读图说明有无被误删。
-- [ ] 同名义字号的原生公式、自然上下标、数字/单位间距、整式换行是否正常。
-- [ ] 图下有无无意义的照片名称；页脚有无评论/制作说明/图片来源；来源页与许可记录是否完整。
-- [ ] 封面与结束页是否保留；已认可正文是否只改了指定部分；备注中的页号/时长是否同步。
-- [ ] 文件能打开；页数/备注数正确；PDF 页数一致。
-
-## 文件与版本
-
-- 每次构建一个版本（v1、v2…），不要覆盖上一版。
-- 最终文件放会话根目录：`主题_场合.pptx` + `.pdf`。
-- 保留 `assets/` 原图与 `MANIFEST.md`；交付时说明来源/许可。
-- 图片多时文件可能 20 MB+；可压缩图片，但保留原始素材以便替换。
+- 每次构建保留版本号（`v1`、`v2`…），不覆盖上一版；保留 `assets/` 与 `MANIFEST.md`。
+- 最终交付物放会话根目录：`主题_场合_vN.pptx` + `.pdf`。

@@ -1,0 +1,11 @@
+# OS / Editor / Temp files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+~$*.pptx
+~$*.pdf
+
+# Python caches
+__pycache__/
+*.py[cod]
